@@ -58,7 +58,7 @@ window.readMendstrikePdf = async function readMendstrikePdf(file){
   if(pairs.length!==2*n)continue
   for(let i=0;i<n;i++){const left=first+pairs[i*2+1],right=i+1<n?first+pairs[i*2+3]:data.length;if(left>=first&&right>=left&&right<=data.length)collect(data.slice(left,right))}
  }
- const numbered=['text1','text13','text14','text27','text63','text64','text66','text68'].every(k=>fields.has(k))
+ const numbered=['text7','text13','text27','text63','text64','text66','text68'].every(k=>fields.has(k))
  const get=keys=>keys.split('|').filter(k=>numbered||!k.startsWith('text')).map(k=>fields.get(k)).find(Boolean)??''
  const result={}
  const put=(key,v)=>{if(v!=='')result[key]=v}
@@ -74,6 +74,9 @@ window.readMendstrikePdf = async function readMendstrikePdf(file){
  for(const [key,[aliases,min,max]] of Object.entries(numbers))numeric(key,get(aliases)||(key==='level'?profession.match(/\b\d{1,2}\b/)?.[0]??'':''),min,max)
  const scores=['str|strength|text64','dex|dexterity|text66','con|constitution|text67','int|intelligence|text63','wis|wisdom|text65','cha|charisma|text68']
  scores.forEach((keys,i)=>numeric('scores.'+i,get(keys),1,30))
+ const skillNames=['athletics','acrobatics','sleightofhand','stealth','arcana','history','investigation','nature','religion','animalhandling','insight','medicine','perception','survival','deception','intimidation','performance','persuasion']
+ const skillFields=[92,88,89,90,70,71,72,73,74,76,77,78,79,80,82,83,84,85]
+ skillNames.forEach((name,i)=>numeric('skillOverrides.'+i,get(name+'bonus|'+name+'|text'+skillFields[i]),-99,99))
  put('name',get('charactername|charactername2|charname|text1'))
  put('species',get('species|race|racetype|text8'))
  put('background',get('background|text6'))
@@ -85,6 +88,12 @@ window.readMendstrikePdf = async function readMendstrikePdf(file){
  put('proficiencies',lines('proficiencieslang|proficiencies|text59','text60','languages|text98'))
  const focus=/Focus remaining:\s*(\d+)\s*\/\s*(\d+)/i.exec(lines('text58','text54'))
  if(focus){numeric('focus',focus[1],0,99);numeric('maxFocus',focus[2],0,99)}
+ const resource=/\b(sorcery points|focus points|rage)\s*(?:remaining\s*)?(?::|[-–])?\s*(?:(\d+)\s*\/\s*(\d+))?/i.exec(lines('text58','text54','text55','text56'))
+ if(focus||resource){
+  const name=focus?'Focus Points':{'sorcery points':'Sorcery Points','focus points':'Focus Points',rage:'Rage'}[resource[1].toLowerCase()]
+  put('resourceName',name)
+  if(resource?.[2]){numeric('focus',resource[2],0,99);numeric('maxFocus',resource[3],0,99)}
+ }
  if(Object.keys(result).length<2)throw Error('No supported form fields found. Choose a filled, editable D&D PDF.')
  return result
 }

@@ -11,6 +11,8 @@ const themes=[
  ['Rust & Earth','241710','402b1e','f3b77c','af6948','fff0dd'],
  ['Necromancer','0d0e10','212326','d2d5dd','666970','edeef0']
 ]
+const classThemes=[["Artificer","⚙","101c1b","203330","e2bc7d","957343","f8ecd6"],["Barbarian","🪓","221417","392327","ffa27a","a35446","ffede4"],["Bard","♫","241526","3e2440","ffc2ca","a66c83","ffedf1"],["Cleric","☼","faf2dd","fff9ed","80561e","b38544","362915"],["Druid","❧","142116","253729","c1dd9a","71804e","f1f4df"],["Fighter","⛨","101b25","243442","adc9e1","617a8e","e7f0f9"],["Monk","◉","231d16","392d20","f3c67b","a9874b","faf0e1"],["Paladin","✦","121a2e","222e4a","f6d686","a98b52","f4f0e1"],["Ranger","➶","121f1c","233a31","e2aa7c","997355","eef4e7"],["Rogue","†","1d1720","30212e","e3a4bb","80526c","f7e9ef"],["Sorcerer","ϟ","1e1631","36234f","f3a9ed","9d66b3","f8ebff"],["Warlock","☾","191322","30203d","9fe1d7","607878","efe9f8"],["Wizard","▤","111e36","223653","bed4f1","6b83aa","eff5fd"]]
+themes.push(...classThemes.map(([name,icon,...colors])=>[icon+' '+name,...colors]))
 const $=q=>document.querySelector(q), main=$('main'), footer=$('footer')
 const tabs=['Combat','Sheet','Skills','Inventory','Spells','Lore','Journal','Files','Party']
 let partyDraft={kind:'Spell',text:''};const stats=['STR','DEX','CON','INT','WIS','CHA']
@@ -28,7 +30,7 @@ function save(){
 }
 function apply(){
  const [name,...colors]=themes[palette]
- document.documentElement.style.colorScheme=palette===6?'light':'dark'
+ document.documentElement.style.colorScheme=[6,13].includes(palette)?'light':'dark'
  colors.forEach((c,i)=>document.documentElement.style.setProperty('--'+['bg','panel','accent','trim','ink'][i],'#'+c))
  $('#theme').textContent='◈  '+name
 }
@@ -110,10 +112,12 @@ function combat(){
  },'primary')
  const other=box(hp,'grid')
  field(other,'Temp HP','temp',0,9999);field(other,'Saves ✓','success',0,3);field(other,'Saves ✕','failure',0,3)
- const focus=meter(s.resourceName,s.focus,s.maxFocus)
+ const focus=s.resourceEnabled?meter(s.resourceName,s.focus,s.maxFocus):card('Rest')
+ if(s.resourceEnabled){
  const actions=box(focus,'row')
  button(actions,'− Spend',()=>{s.focus=Math.max(0,s.focus-1);record(s.resourceName+' · '+s.focus)}).disabled=!s.focus
  button(actions,'+ Restore',()=>{s.focus=Math.min(s.maxFocus,s.focus+1);record(s.resourceName+' · '+s.focus)}).disabled=s.focus===s.maxFocus
+ }
  const rest=box(focus,'row')
  button(rest,'Short rest',()=>{s.focus=s.maxFocus;record('Short rest')})
  button(rest,'Long rest',()=>{
@@ -134,9 +138,12 @@ function combat(){
 function sheetPage(){
  const c=card('Character')
  for(const k of ['name','species','profession','background','motto'])field(c,k[0].toUpperCase()+k.slice(1),k)
- field(c,'Resource name','resourceName')
+ const toggle=el('input',el('label',c,'Track class resource'));toggle.type='checkbox';toggle.checked=sheet.resourceEnabled
+ toggle.onchange=()=>{sheet.resourceEnabled=toggle.checked;save();render()}
+ if(sheet.resourceEnabled)field(c,'Resource name','resourceName')
  const g=box(c,'grid')
  for(const [label,k,min,max] of [['Level','level',1,20],['Armor','ac',0,99],['Speed','speed',0,9999],['Initiative','initiative',-99,99],['Max HP','maxHP',1,9999],['Max resource','maxFocus',0,99]]){
+  if(k==='maxFocus'&&!sheet.resourceEnabled)continue
   const e=field(g,label,k,min,max)
   if(k==='maxHP'||k==='maxFocus'){
    const key=k==='maxHP'?'hp':'focus'
@@ -155,11 +162,17 @@ function skillPage(){
   const row=box(c,'line skill')
   el('span',row,name+' · '+stats[groups[i]])
   const rank=el('select',row);rank.setAttribute('aria-label',name)
-  for(const text of ['Untrained','Proficient','Expertise'])el('option',rank,text)
-  rank.selectedIndex=sheet.skills[i]
-  rank.onchange=()=>{sheet.skills[i]=rank.selectedIndex;save();render()}
-  const mod=Math.floor((sheet.scores[groups[i]]-10)/2)+sheet.skills[i]*(2+Math.floor((sheet.level-1)/4))
-  button(row,signed(mod),()=>roll(20,mod,name)).title='Roll '+name
+  for(const text of ['Untrained','Proficient','Expertise','Unknown'])el('option',rank,text)
+  rank.selectedIndex=(sheet.skills[i]??-1)<0?3:sheet.skills[i]
+  rank.onchange=()=>{sheet.skills[i]=rank.selectedIndex===3?-1:rank.selectedIndex;save()}
+  const effective=()=>sheet.skillOverrides[i]??(Math.floor((sheet.scores[groups[i]]-10)/2)+Math.max(0,sheet.skills[i]??0)*(2+Math.floor((sheet.level-1)/4)))
+  const rollButton=button(row,'',()=>roll(20,effective(),name))
+  const updateRoll=()=>rollButton.textContent='Roll '+signed(effective());updateRoll()
+  rank.addEventListener('change',updateRoll)
+  const override=el('input',row);override.type='number';override.min=-99;override.max=99
+  override.placeholder='Auto';override.setAttribute('aria-label',name+' bonus override')
+  override.value=sheet.skillOverrides[i]??''
+  override.onchange=()=>{sheet.skillOverrides[i]=override.value!==''&&override.validity.valid?Number(override.value):null;override.value=sheet.skillOverrides[i]??'';updateRoll();save()}
  })
 }
 function spells(){
@@ -178,12 +191,14 @@ function spells(){
  notes('Known & prepared spells','spells')
 }
 function validate(s){
- if(s && (s.resourceName==null || (typeof s.resourceName==='string' && !s.resourceName.trim())))s.resourceName='Focus Points'
+ if(s && (s.resourceName==null || (typeof s.resourceName==='string' && (!s.resourceName.trim()||s.resourceName.trim().toLowerCase()==='null'))))s.resourceName='Focus Points'
  if(!s||s.version!==1||!s.name?.trim())throw Error()
+ if(typeof s.resourceEnabled!=='boolean')s.resourceEnabled=s.maxFocus>0
+ s.skillOverrides=Array.isArray(s.skillOverrides)&&s.skillOverrides.length===18?s.skillOverrides.map(n=>Number.isInteger(n)&&Math.abs(n)<=99?n:null):Array(18).fill(null)
  for(const [key,v] of Object.entries(seed)){
   if(typeof s[key]!==typeof v)throw Error()
   if(typeof v==='number'&&(!Number.isSafeInteger(s[key])||s[key]<(key==='initiative'?-99:0)||s[key]>9999999))throw Error()
-  if(Array.isArray(v)&&(!Array.isArray(s[key])||(key!=='activity'&&(s[key].length!==v.length||s[key].some(n=>!Number.isInteger(n)||n<0||n>99)))))throw Error()
+  if(Array.isArray(v)&&(!Array.isArray(s[key])||(key!=='activity'&&(s[key].length!==v.length||s[key].some(n=>!(key==='skills'&&(n===null||n===-1))&&(!Number.isInteger(n)||n<0||n>99))))))throw Error()
  }
  if(s.activity.some(a=>typeof a!=='string')||s.skills.some(n=>n>2)||s.scores.some(n=>n<1||n>30)||s.available.some((n,i)=>n>s.slots[i])||s.hp>s.maxHP||s.focus>s.maxFocus||!s.maxHP||s.level<1||s.level>20)throw Error()
  return s
@@ -249,6 +264,19 @@ function pdfImport(){
    fields=await response.json()}
    if(fields.error){preview.textContent=fields.error;return}
    preview.replaceChildren()
+   const resourceName=fields.resourceName
+   const resource=el('input',el('label',preview,resourceName?'Track '+resourceName:'Track class resource'))
+   resource.type='checkbox';resource.checked=Boolean(resourceName)
+   const defaultName=resourceName||''
+   const resourceLabel=el('input',el('label',preview,'Resource label'));resourceLabel.value=defaultName
+   const maxResource=numeric(el('label',preview,'Maximum resource points'), 'Maximum resource points',fields.maxFocus??0,0,99,()=>{})
+   const currentResource=numeric(el('label',preview,'Current resource points'), 'Current resource points',fields.focus??0,0,99,()=>{})
+   delete fields.resourceName;delete fields.focus;delete fields.maxFocus
+   const full=el('input',el('label',preview,'Start at full HP when the PDF only gives maximum HP'))
+   full.type='checkbox';full.checked=sheet.name===seed.name
+   const maxChoice=fields.hp!=null&&fields.maxHP==null
+     ?numeric(el('label',preview,'Maximum HP (missing from PDF)'), 'Maximum HP',sheet.name===seed.name?0:sheet.maxHP,0,9999,()=>{})
+     :null
    const chosen=[]
    for(const [key,value] of Object.entries(fields)){
     const line=el('label',preview)
@@ -256,7 +284,7 @@ function pdfImport(){
     const pick=el('input',line)
     pick.type='checkbox';pick.checked=true;pick.style.width='auto'
     const text=el('div',line);text.style.minWidth='0'
-    el('strong',text,key.startsWith('scores.')?stats[Number(key.slice(7))]:key)
+    el('strong',text,key.startsWith('scores.')?stats[Number(key.slice(7))]:key.startsWith('skillOverrides.')?skills[Number(key.slice(15))]+' bonus':key)
     el('div',text,String(value)).style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto'
     chosen.push({key,value,pick})
    }
@@ -264,12 +292,27 @@ function pdfImport(){
    button(preview,'Apply checked fields',()=>{
     if(!db){warning.textContent='Browser storage is unavailable. Export your current sheet first.';return}
     const next=structuredClone(sheet)
+    next.resourceEnabled=resource.checked
+    next.resourceName=resourceLabel.value.trim()||'Class resource'
+    next.maxFocus=resource.checked?Number(maxResource.value):0
+    next.focus=resource.checked?Number(currentResource.value):0
+    if(next.focus>next.maxFocus||next.maxFocus<0||next.maxFocus>99||next.focus<0){warning.textContent='Current resource points must be between 0 and the maximum (up to 99).';return}
+    let appliedHp=false,appliedMax=false
     for(const {key,value,pick} of chosen){
      if(!pick.checked)continue
      if(key.startsWith('scores.'))next.scores[Number(key.slice(7))]=value
+     else if(key.startsWith('skillOverrides.')){const i=Number(key.slice(15));next.skillOverrides[i]=value;next.skills[i]=-1}
      else next[key]=value
+     if(key==='hp')appliedHp=true
+     if(key==='maxHP')appliedMax=true
     }
-    try{validate(next)}catch{warning.textContent='Check the selected values. Current HP and Focus must fit their maximums.';return}
+    if(appliedHp&&maxChoice){
+     if(!maxChoice.validity.valid||Number(maxChoice.value)<1){warning.textContent='Enter maximum HP for the imported current HP.';maxChoice.focus();return}
+     next.maxHP=Number(maxChoice.value)
+    }
+    if(appliedMax&&!appliedHp&&full.checked)next.hp=next.maxHP
+    if(next.hp>next.maxHP){warning.textContent='Current HP exceeds maximum HP. Review the HP fields or choose Start at full HP.';return}
+    try{validate(next)}catch{warning.textContent='A checked field contains an unsupported value.';return}
     const tx=db.transaction('state','readwrite')
     const store=tx.objectStore('state')
     store.put({sheet,palette},'before-pdf')
@@ -283,9 +326,109 @@ function pdfImport(){
  }
 }
 
+function portraitPage(){
+ const c=card('Character portrait')
+ const file=el('input',el('label',c,'Choose a JPG, PNG or WebP'));file.type='file';file.accept='image/jpeg,image/png,image/webp'
+ const preview=box(c,'pdf-preview')
+ if(sheet.portrait)button(c,'Remove portrait',()=>{sheet.portrait='';save();go('Sheet')})
+ file.onchange=async()=>{
+  preview.replaceChildren()
+  const image=file.files[0];if(!image)return
+  if(image.size>9000000){el('p',preview,'Choose an image under 9 MB.');return}
+  const src=URL.createObjectURL(image)
+  try{
+   const img=new Image();img.src=src;await img.decode()
+   const canvas=el('canvas',preview);canvas.width=canvas.height=320
+   canvas.style.cssText='width: min(100%, 240px);display:block;margin:10px auto;border-radius:50%'
+   const sliders=[['Zoom',100,350,100],['Horizontal crop',0,100,50],['Vertical crop',0,100,50]].map(([label,min,max,value])=>{
+    const input=el('input',el('label',preview,label));Object.assign(input,{type:'range',min,max,value});return input
+   })
+   const draw=()=>{
+    const [zoom,x,y]=sliders.map(s=>Number(s.value)/100)
+    const side=Math.min(img.naturalWidth,img.naturalHeight)/zoom
+    canvas.getContext('2d').drawImage(img,(img.naturalWidth-side)*x,(img.naturalHeight-side)*y,side,side,0,0,320,320)
+   }
+   sliders.forEach(s=>s.oninput=draw);draw()
+   button(preview,'Save crop',()=>{sheet.portrait=canvas.toDataURL('image/png').split(',')[1];save();go('Sheet')},'primary')
+  }catch{el('p',preview,'Could not open this image.')}
+  finally{URL.revokeObjectURL(src)}
+ }
+}
+function downloadReport(report){
+ const canvas=document.createElement('canvas');canvas.width=1240;canvas.height=1754
+ const ctx=canvas.getContext('2d')
+ const pages=[];let y
+ const start=()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,1240,1754);ctx.fillStyle='#161616';y=95}
+ const finish=()=>pages.push(Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.9).split(',')[1]),c=>c.charCodeAt(0)))
+ start()
+ const portrait=$('#hero img')
+ if(sheet.portrait&&portrait.complete&&portrait.naturalWidth)ctx.drawImage(portrait,1010,85,145,145)
+ for(const el of report.children){
+  if(el.tagName==='IMG')continue
+  const heading=/^H[12]$/.test(el.tagName)
+  const lineHeight=heading?46:34
+  if(heading&&y>1580){finish();start()}
+  ctx.font=heading?'bold 36px Georgia':'26px sans-serif'
+  const line=text=>{
+   if(y>1660){finish();start()}
+   ctx.fillText(text,85,y);y+=lineHeight
+  }
+  for(const paragraph of el.textContent.split('\n')){
+   let carry=''
+   for(const char of paragraph){
+    if(ctx.measureText(carry+char).width>(pages.length===0&&y<260&&sheet.portrait?880:1070)){
+     const split=carry.lastIndexOf(' ')
+     if(split>0){line(carry.slice(0,split));carry=carry.slice(split+1)}
+     else{line(carry);carry=''}
+    }
+    carry+=char
+   }
+   line(carry)
+  }
+  y+=heading?5:20
+ }
+ finish()
+ const enc=new TextEncoder(),chunks=[],offsets=[0];let length=0
+ const append=value=>{const bytes=typeof value==='string'?enc.encode(value):value;chunks.push(bytes);length+=bytes.length}
+ const object=(id,write)=>{offsets[id]=length;append(id+' 0 obj\n');write();append('\nendobj\n')}
+ append('%PDF-1.4\n')
+ object(1,()=>append('<< /Type /Catalog /Pages 2 0 R >>'))
+ object(2,()=>append('<< /Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>'))
+ pages.forEach((image,i)=>{
+  const id=3+i*3,draw='q 595 0 0 842 0 0 cm /Im Do Q\n'
+  object(id,()=>append('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>'))
+  object(id+1,()=>{append('<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+image.length+' >>\nstream\n');append(image);append('\nendstream')})
+  object(id+2,()=>append('<< /Length '+draw.length+' >>\nstream\n'+draw+'endstream'))
+ })
+ const xref=length
+ append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n')
+ const link=document.createElement('a')
+ link.download=(sheet.name.replace(/[<>:"/\\|?*]/g,'-')||'Character')+' - Mendstrike.pdf'
+ link.href=URL.createObjectURL(new Blob(chunks,{type:'application/pdf'}));link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+function printSheet(){
+ document.getElementById('print-sheet')?.remove()
+ const report=el('article',document.body);report.id='print-sheet'
+ if(sheet.portrait)el('img',report).src='data:image/png;base64,'+sheet.portrait
+ el('h1',report,sheet.name)
+ el('p',report,[sheet.profession,sheet.species,sheet.background,'Level '+sheet.level].filter(Boolean).join(' · '))
+ const part=(heading,value)=>{el('h2',report,heading);el('p',report,value||'—')}
+ part('Combat',`HP ${sheet.hp} / ${sheet.maxHP} · Temp HP ${sheet.temp} · AC ${sheet.ac} · Initiative ${signed(sheet.initiative)} · Speed ${sheet.speed} ft\nDeath saves ${sheet.success} successes, ${sheet.failure} failures\nConditions: ${sheet.conditions||'—'}`+(sheet.resourceEnabled?`\n${sheet.resourceName} ${sheet.focus} / ${sheet.maxFocus}`:''))
+ part('Ability scores',stats.map((name,i)=>name+' '+sheet.scores[i]).join(' · '))
+ part('Skills',skills.map((name,i)=>name+' '+signed(sheet.skillOverrides[i]??(Math.floor((sheet.scores[groups[i]]-10)/2)+Math.max(0,sheet.skills[i]??0)*(2+Math.floor((sheet.level-1)/4))))) .join('\n'))
+ part('Proficiencies',sheet.proficiencies);part('Class features',sheet.abilities);part('House rules',sheet.rules)
+ part('Inventory','Gold: '+sheet.gold+'\n'+sheet.inventory)
+ part('Spells','Save DC: '+sheet.dc+'\n'+sheet.slots.map((m,i)=>m?'Level '+(i+1)+' · '+sheet.available[i]+'/'+m:'').filter(Boolean).join('\n')+'\n'+sheet.spells)
+ part('Lore',[sheet.motto,sheet.lore].filter(Boolean).join('\n'));part('Campaign journal',sheet.journal)
+ part('Recent rolls and combat',sheet.activity.join('\n'))
+ part('Recent Party activity',window.mendstrikeParty?.entries.map(e=>[e.player,e.kind,e.detail].join(' · ')).join('\n'))
+ try{downloadReport(report)}finally{report.remove()}
+}
 function files(){
  const c=card('Character backup')
  el('p',c,'Use character JSON to move your sheet between this browser and Mendstrike for Windows.')
+ button(c,'Export PDF',printSheet)
  button(c,'Export JSON',()=>{
   const a=document.createElement('a');a.download='Mendstrike-character.json'
   a.href=URL.createObjectURL(new Blob([JSON.stringify(sheet)],{type:'application/json'}));a.click()
@@ -323,10 +466,12 @@ function render(){
  }
  case 'Files':files();pdfImport();break
  case 'Party':partyPage();break
+ case 'Portrait':portraitPage();break
  case 'Themes':{
-  const grid=box(card('Choose a theme'),'grid duo')
+ const grid=box(card('Original themes'),'grid duo')
+ const classes=box(card('Class themes'),'grid duo')
   themes.forEach(([name,bg,panel,accent,trim],i)=>{
-   const btn=button(grid,'',()=>{palette=i;save();render()},'theme')
+   const btn=button(i<10?grid:classes,'',()=>{palette=i;save();render()},'theme')
    btn.setAttribute('aria-pressed',i===palette)
    el('span',btn,null,'chip').style.background=`linear-gradient(135deg,#${panel} 45%,#${trim} 45% 65%,#${accent} 65%)`
    el('span',btn,name)
@@ -349,10 +494,6 @@ try{
 }catch{db=null;message('Storage unavailable. Export changes before closing.')}
 tabs.forEach(t=>button($('nav'),t,()=>go(t)))
 $('#theme').onclick=()=>go(current==='Themes'?'Combat':'Themes')
-window.mendstrikeParty?.subscribe(()=>{if(current==='Party')render()});render()
+$('#portrait').onclick=()=>go('Portrait')
+window.mendstrikeParty?.subscribe(()=>{if(current==='Party')render()});validate(sheet);render()
 })().catch(error=>{document.querySelector('main').textContent='Unable to load the sheet. Check the Mendstrike launcher.';console.error(error)})
-
-
-
-
-
