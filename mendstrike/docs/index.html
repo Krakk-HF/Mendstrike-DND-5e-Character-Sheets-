@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mendstrike</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--bg:#13100e;--panel:#251c16;--accent:#edc27f;--trim:#94673d;--ink:#f4eadb;background:var(--bg);color:var(--ink);font:14px/1.42 "Segoe UI",sans-serif}
+body{margin:0 auto;max-width:620px;padding:14px}header,.line,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.line{justify-content:space-between}
+header strong{font:16px Georgia;letter-spacing:2px;color:var(--accent)}h1,h2,p{margin:0}h1{font:22px Georgia;overflow-wrap:anywhere}h2{font:18px Georgia;color:var(--accent)}small,label,footer{color:color-mix(in srgb,var(--ink) 78%,var(--bg));font-size:13px}
+button,input,textarea,select{color:var(--ink);background:var(--bg);border:1px solid color-mix(in srgb,var(--trim) 78%,var(--panel));padding:7px 9px;border-radius:5px;font:inherit;min-width:0;max-width:100%}button,select{cursor:pointer}button:hover,button[aria-pressed=true],.primary{background:color-mix(in srgb,var(--accent) 18%,var(--panel));color:var(--accent);border-color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{position:relative;border:1px solid var(--trim);border-radius:7px;padding:13px;margin:11px 0;background:linear-gradient(120deg,var(--panel),color-mix(in srgb,var(--panel) 57%,var(--bg)))}section:before,section:after{content:"";position:absolute;height:5px;width:5px;background:var(--bg);border:1px solid var(--trim);transform:rotate(45deg);top:-2px;left:3px}section:after{top:auto;left:auto;bottom:-2px;right:3px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}nav button{font-size:13px;padding:6px 2px}#hero{display:flex;gap:13px;align-items:center;margin:16px 0}#hero img{width:62px;height:62px;border:1px solid var(--accent);object-fit:cover;object-position:40% 20%;border-radius:50%}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.duo{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{text-align:center;padding:6px 0;border-right:1px solid var(--trim)}.stat:last-child{border:0}b{font:21px Georgia;color:var(--accent)}.stat b,label input,textarea{display:block;width:100%}textarea{resize:vertical;line-height:1.6;margin:6px 0}input[type=number]{width:65px}label input[type=number]{width:100%}label{display:block;margin:5px 0}label input{margin-top:3px}
+.meter{height:7px;border-radius:6px;background:var(--bg);margin:10px 0 12px;overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}.hp i{background:#db6257}.row>*{flex:1}.row button{white-space:nowrap}.row input{flex:0 1 66px}.line+.line,.row+.row,.line+.row,h2+div,p+p{margin-top:9px}
+footer{padding:5px 0;overflow-wrap:anywhere}.theme{display:flex;align-items:center;gap:8px;text-align:left;padding:10px 8px}.chip{display:inline-block;width:22px;height:22px;border-radius:50%;flex:none;border:1px solid #8888}.skill span{flex:1;min-width:108px}.skill select{width:106px;padding:6px 2px}#result{color:var(--accent)}.sep{margin:12px 0;border:0;border-top:1px solid var(--trim)}@media(max-width:355px){body{padding:8px}.theme{font-size:12px}.row{gap:4px}.row button{padding:7px 4px}nav button{font-size:12px}}
+</style>
+<header><strong>❖ MENDSTRIKE</strong><button id="theme">Themes</button></header>
+<div id="hero"><img alt="" src="icon.svg"><div><h1></h1><small></small></div></div>
+<nav></nav><main>Loading character…</main><footer role="status"></footer>
+<script src="pdf-browser.js"></script><script src="party.js"></script><script src="panel.js"></script></html>
+
+
