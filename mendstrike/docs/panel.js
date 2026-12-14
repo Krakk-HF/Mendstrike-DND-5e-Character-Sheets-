@@ -14,17 +14,25 @@ const themes=[
 const classThemes=[["Artificer","⚙","101c1b","203330","e2bc7d","957343","f8ecd6"],["Barbarian","🪓","221417","392327","ffa27a","a35446","ffede4"],["Bard","♫","241526","3e2440","ffc2ca","a66c83","ffedf1"],["Cleric","☼","faf2dd","fff9ed","80561e","b38544","362915"],["Druid","❧","142116","253729","c1dd9a","71804e","f1f4df"],["Fighter","⛨","101b25","243442","adc9e1","617a8e","e7f0f9"],["Monk","◉","231d16","392d20","f3c67b","a9874b","faf0e1"],["Paladin","✦","121a2e","222e4a","f6d686","a98b52","f4f0e1"],["Ranger","➶","121f1c","233a31","e2aa7c","997355","eef4e7"],["Rogue","†","1d1720","30212e","e3a4bb","80526c","f7e9ef"],["Sorcerer","ϟ","1e1631","36234f","f3a9ed","9d66b3","f8ebff"],["Warlock","☾","191322","30203d","9fe1d7","607878","efe9f8"],["Wizard","▤","111e36","223653","bed4f1","6b83aa","eff5fd"]]
 themes.push(...classThemes.map(([name,icon,...colors])=>[icon+' '+name,...colors]))
 const $=q=>document.querySelector(q), main=$('main'), footer=$('footer')
-const tabs=['Combat','Sheet','Skills','Inventory','Spells','Lore','Journal','Files','Party']
+const tabs=['Combat','Sheet','Skills','Inventory','Spells','Lore','Journal','Files','Party','Encounter']
 let partyDraft={kind:'Spell',text:''};const stats=['STR','DEX','CON','INT','WIS','CHA']
 const skills=['Athletics','Acrobatics','Sleight of Hand','Stealth','Arcana','History','Investigation','Nature','Religion','Animal Handling','Insight','Medicine','Perception','Survival','Deception','Intimidation','Performance','Persuasion']
 const groups=[0,1,1,1,3,3,3,3,3,4,4,4,4,4,5,5,5,5]
 const seed=await fetch('seed.json').then(r=>r.json());seed.resourceName='Focus Points'
 let sheet=structuredClone(seed), current='Combat', palette=0, db,amount=5
 const message=t=>footer.textContent=t
-function save(){
+let undo=[],redo=[],baseline='',lastField=null
+const snapshot=()=>JSON.stringify({sheet,palette})
+function save(history=true){
+ const next=snapshot(),active=document.activeElement
+ if(history&&baseline&&next!==baseline){
+  if(!lastField||lastField!==active){undo.push(baseline);undo=undo.slice(-10)}
+  redo=[];lastField=active?.matches('textarea,input:not([type=checkbox]):not([type=file])')?active:null
+ }
+ baseline=next
  if(!db){message('Storage unavailable. Export your sheet before closing.');return}
  const tx=db.transaction('state','readwrite')
- tx.objectStore('state').put({sheet,palette},'local')
+ tx.objectStore('state').put({sheet,palette,undo,redo},'local')
  tx.oncomplete=()=>message('Saved in this browser')
  tx.onabort=()=>message('Save failed. Export your sheet before closing.')
 }
@@ -39,7 +47,7 @@ function identity(){
  $('#hero small').textContent=`Level ${sheet.level} · ${sheet.profession} · ${sheet.species}`
  const img=$('#hero img')
  if(img.dataset.art!==sheet.portrait?.slice(-36)){
-  img.src=sheet.portrait?'data:image/png;base64,'+sheet.portrait:'icon.svg'
+  img.src=sheet.portrait?'data:image/png;base64,'+sheet.portrait:window.desktopDefaultArt&&sheet.name.startsWith('Krakk')?'portrait.png':'icon.svg'
   img.dataset.art=sheet.portrait?.slice(-36)||''
  }
 }
@@ -89,6 +97,7 @@ const signed=n=>n>=0?'+'+n:String(n)
 function roll(sides,mod=0,title=''){
  const n=1+Math.floor(Math.random()*sides)
  record(`${title} d${sides}  ${n}${mod?' '+signed(mod):''}  →  ${n+mod}`)
+ table.quickRoll(sheet.activity[0]);const toast=el('output',document.body,'⚄  '+(n+mod),'roll-result');setTimeout(()=>toast.remove(),1400)
 }
 function meter(title,value,max,hp=false){
  const c=card(),line=box(c)
@@ -119,17 +128,18 @@ function combat(){
  button(actions,'+ Restore',()=>{s.focus=Math.min(s.maxFocus,s.focus+1);record(s.resourceName+' · '+s.focus)}).disabled=s.focus===s.maxFocus
  }
  const rest=box(focus,'row')
- button(rest,'Short rest',()=>{s.focus=s.maxFocus;record('Short rest')})
+ button(rest,'Short rest',()=>{restoreFeatures(false);s.focus=s.maxFocus;record('Short rest')})
  button(rest,'Long rest',()=>{
   const confirm=box(focus,'row')
   rest.hidden=true
-  button(confirm,'Restore HP, resource & slots',()=>{s.hp=s.maxHP;s.temp=s.failure=s.success=0;s.focus=s.maxFocus;s.available=[...s.slots];record('Long rest')})
+  button(confirm,'Restore HP, resource & slots',()=>{s.hp=s.maxHP;s.temp=s.failure=s.success=0;s.focus=s.maxFocus;s.available=[...s.slots];restoreFeatures(true);record('Long rest')})
   button(confirm,'Cancel',render)
  })
  const summary=card(),g=box(summary,'grid')
  for(const [k,v] of [['Armor class',s.ac],['Initiative',signed(s.initiative)],['Speed',s.speed+' ft']]){
   const st=box(g,'stat');el('small',st,k);el('b',st,v)
  }
+ featureList({sheet,card,el,button,save,render});
  field(summary,'Conditions','conditions')
  const dice=card('Quick roll'),r=box(dice,'row')
  for(const n of [4,6,8,10,12,20,100])button(r,'d'+n,()=>roll(n))
@@ -153,27 +163,32 @@ function sheetPage(){
  }
  const grid=box(card('Ability scores'),'grid')
  stats.forEach((name,i)=>field(grid,name,i,1,30,sheet.scores))
- notes('Class features & abilities','abilities',12);notes('Proficiencies','proficiencies',5);notes('House rules','rules',5)
+ notes('Class features & abilities','abilities',12);notes('Proficiencies','proficiencies',5);notes('House rules','rules',5);if(sheet.sourceText)notes('Imported PDF text','sourceText',12)
 }
+const skillBonus=i=>sheet.skillOverrides[i]??(Math.floor((sheet.scores[groups[i]]-10)/2)+Math.max(0,sheet.skills[i]??0)*(2+Math.floor((sheet.level-1)/4)))
+const saveBonus=i=>sheet.saveOverrides[i]??Math.floor((sheet.scores[i]-10)/2)
+function restoreFeatures(full){for(const f of sheet.features)if(f.track&&(f.reset==='Short rest'||full&&f.reset==='Long rest'))f.current=f.max}
 function skillPage(){
  const c=card('Skills')
  if(sheet.activity.length)el('p',c,sheet.activity[0]).id='result'
  skills.forEach((name,i)=>{
   const row=box(c,'line skill')
   el('span',row,name+' · '+stats[groups[i]])
-  const rank=el('select',row);rank.setAttribute('aria-label',name)
-  for(const text of ['Untrained','Proficient','Expertise','Unknown'])el('option',rank,text)
-  rank.selectedIndex=(sheet.skills[i]??-1)<0?3:sheet.skills[i]
-  rank.onchange=()=>{sheet.skills[i]=rank.selectedIndex===3?-1:rank.selectedIndex;save()}
-  const effective=()=>sheet.skillOverrides[i]??(Math.floor((sheet.scores[groups[i]]-10)/2)+Math.max(0,sheet.skills[i]??0)*(2+Math.floor((sheet.level-1)/4)))
+  const override=el('input',row);override.type='number';override.min=-99;override.max=99
+  const effective=()=>skillBonus(i)
   const rollButton=button(row,'',()=>roll(20,effective(),name))
   const updateRoll=()=>rollButton.textContent='Roll '+signed(effective());updateRoll()
-  rank.addEventListener('change',updateRoll)
-  const override=el('input',row);override.type='number';override.min=-99;override.max=99
   override.placeholder='Auto';override.setAttribute('aria-label',name+' bonus override')
   override.value=sheet.skillOverrides[i]??''
   override.onchange=()=>{sheet.skillOverrides[i]=override.value!==''&&override.validity.valid?Number(override.value):null;override.value=sheet.skillOverrides[i]??'';updateRoll();save()}
  })
+}
+function saves(){
+ const c=card('Saving throws')
+ stats.forEach((n,i)=>{const row=box(c,'line');el('span',row,n)
+ const e=el('input',row);e.type='number';e.placeholder='Auto';e.value=sheet.saveOverrides[i]??'';e.setAttribute('aria-label',n+' saving throw total')
+ e.onchange=()=>{sheet.saveOverrides[i]=e.value===''?null:Math.trunc(Number(e.value));save();render()}
+ button(row,'Roll '+signed(saveBonus(i)),()=>roll(20,saveBonus(i),n+' save'))})
 }
 function spells(){
  const c=card('Spell slots')
@@ -201,6 +216,8 @@ function validate(s){
   if(Array.isArray(v)&&(!Array.isArray(s[key])||(key!=='activity'&&(s[key].length!==v.length||s[key].some(n=>!(key==='skills'&&(n===null||n===-1))&&(!Number.isInteger(n)||n<0||n>99))))))throw Error()
  }
  if(s.activity.some(a=>typeof a!=='string')||s.skills.some(n=>n>2)||s.scores.some(n=>n<1||n>30)||s.available.some((n,i)=>n>s.slots[i])||s.hp>s.maxHP||s.focus>s.maxFocus||!s.maxHP||s.level<1||s.level>20)throw Error()
+ s.features=Array.isArray(s.features)?s.features.filter(f=>f&&typeof f.name==='string'&&Number.isSafeInteger(f.max)&&Number.isSafeInteger(f.current)):[]
+ s.saveOverrides=Array.isArray(s.saveOverrides)&&s.saveOverrides.length===6?s.saveOverrides.map(v=>Number.isSafeInteger(v)?v:null):Array(6).fill(null)
  return s
 }
 function partyPage(){
@@ -245,8 +262,8 @@ function partyPage(){
 }
 
 function pdfImport(){
- const c=card('Import fillable PDF')
- el('p',c,'Choose an editable character sheet. Only checked fields will replace values on your current sheet.')
+ const c=card('Import character PDF')
+ el('p',c,'Choose a fillable, flattened or scanned sheet. Review the detected fields. Scanned pages use English text recognition.')
  const input=el('input',el('label',c,'PDF on this PC'))
  input.type='file'
  input.accept='.pdf,application/pdf'
@@ -259,7 +276,7 @@ function pdfImport(){
   input.disabled=true
   preview.textContent='Reading form fields…'
   try{
-   let fields; if(window.readMendstrikePdf) fields=await window.readMendstrikePdf(file); else {const response=await fetch('/import-pdf',{method:'POST',body:file,headers:{'Content-Type':'application/pdf'}})
+   let fields; if(window.readMendstrikePdf) {try{fields=await window.readMendstrikePdf(file)}catch(e){if(!e.message.includes('No supported form fields'))throw e;preview.textContent='Reading PDF text and scanned pages…';fields=await flatSheet(file)}} else {const response=await fetch('/import-pdf',{method:'POST',body:file,headers:{'Content-Type':'application/pdf'}})
    if(!response.ok)throw Error()
    fields=await response.json()}
    if(fields.error){preview.textContent=fields.error;return}
@@ -282,15 +299,25 @@ function pdfImport(){
     const line=el('label',preview)
     line.style.cssText='display:flex;align-items:start;gap:10px;padding:7px 0;border-bottom:1px solid var(--trim)'
     const pick=el('input',line)
-    pick.type='checkbox';pick.checked=true;pick.style.width='auto'
+    pick.type='checkbox';pick.checked=key!=='sourceText';pick.style.width='auto'
     const text=el('div',line);text.style.minWidth='0'
-    el('strong',text,key.startsWith('scores.')?stats[Number(key.slice(7))]:key.startsWith('skillOverrides.')?skills[Number(key.slice(15))]+' bonus':key)
+    el('strong',text,key==='sourceText'?'Extracted text (optional)':key.startsWith('scores.')?stats[Number(key.slice(7))]:key.startsWith('skillOverrides.')?skills[Number(key.slice(15))]+' bonus':key)
     el('div',text,String(value)).style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto'
     chosen.push({key,value,pick})
+   }
+   if(fields.sourceText){
+     const review=el('details',preview);el('summary',review,'Map values from the extracted text')
+     for(const key of ['name','profession','species','level','hp','maxHP','ac','initiative','speed','inventory','abilities','spells','lore']){
+       if(chosen.some(item=>item.key===key))continue
+       const row=el('label',review,key),pick=el('input',row);pick.type='checkbox'
+       const input=el('input',row);const number=typeof seed[key]==='number';input.type=number?'number':'text';input.oninput=()=>pick.checked=input.value!==''
+       chosen.push({key,pick,get value(){return number?Number(input.value):input.value.trim()}})
+     }
    }
    const warning=el('p',preview)
    button(preview,'Apply checked fields',()=>{
     if(!db){warning.textContent='Browser storage is unavailable. Export your current sheet first.';return}
+    if(!chosen.some(item=>item.pick.checked)&&!resource.checked){warning.textContent='Select a field or map a value to import.';return}
     const next=structuredClone(sheet)
     next.resourceEnabled=resource.checked
     next.resourceName=resourceLabel.value.trim()||'Class resource'
@@ -317,7 +344,7 @@ function pdfImport(){
     const store=tx.objectStore('state')
     store.put({sheet,palette},'before-pdf')
     store.put({sheet:next,palette},'local')
-    tx.oncomplete=()=>{sheet=next;go('Combat');message('PDF fields imported')}
+    tx.oncomplete=()=>{sheet=next;save();go('Combat');message('PDF fields imported')}
     tx.onabort=()=>{warning.textContent='Import failed. Check available browser storage.'}
    },'primary')
    button(preview,'Cancel',render)
@@ -362,8 +389,27 @@ function downloadReport(report){
  const finish=()=>pages.push(Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.9).split(',')[1]),c=>c.charCodeAt(0)))
  start()
  const portrait=$('#hero img')
+ // Use the first page as a table reference during play.
+ function tile(x,top,w,h,title,value){
+  ctx.strokeStyle='#9a8872';ctx.lineWidth=2;ctx.strokeRect(x,top,w,h)
+  ctx.fillStyle='#594d40';ctx.font='22px sans-serif';ctx.fillText(title,x+14,top+31,w-28)
+  ctx.fillStyle='#161616';ctx.font='bold 36px Georgia';ctx.fillText(String(value),x+14,top+h-19,w-28)
+ }
+ ctx.fillStyle='#352b23';ctx.font='bold 45px Georgia';ctx.fillText(sheet.name,80,105,890)
+ ctx.font='25px sans-serif';ctx.fillText([sheet.profession,'Level '+sheet.level,sheet.species,sheet.background].filter(Boolean).join(' · '),80,152,900)
+ stats.forEach((n,i)=>tile(80+i*182,270,166,110,n,sheet.scores[i]+' ('+signed(Math.floor((sheet.scores[i]-10)/2))+')'))
+ ;[['Hit points',sheet.hp+'/'+sheet.maxHP],['Armor class',sheet.ac],['Initiative',signed(sheet.initiative)],['Speed',sheet.speed+' ft']].forEach(([k,v],i)=>tile(80+i*274,406,256,104,k,v))
+ ctx.font='bold 32px Georgia';ctx.fillText('Saving throws',80,590);ctx.fillText('Skills',488,590)
+ const list=(names,bonus,x,top,w)=>names.forEach((name,i)=>{const line=top+i*46;ctx.font='24px sans-serif';ctx.fillStyle='#161616';ctx.fillText(name,x,line,w-90);ctx.fillText(signed(bonus(i)),x+w-66,line);ctx.strokeStyle='#c7bba9';ctx.beginPath();ctx.moveTo(x,line+10);ctx.lineTo(x+w,line+10);ctx.stroke()})
+ list(stats,saveBonus,80,648,330);list(skills,skillBonus,488,648,660)
+ if(sheet.resourceEnabled)tile(80,1010,330,108,sheet.resourceName,sheet.focus+'/'+sheet.maxFocus)
  if(sheet.portrait&&portrait.complete&&portrait.naturalWidth)ctx.drawImage(portrait,1010,85,145,145)
+ finish();start()
+ const skip=new Set(['Ability scores','Skills','Saving throws']);let omit=false
  for(const el of report.children){
+  if(el.tagName==='H1'||el.previousElementSibling?.tagName==='H1')continue
+  if(el.tagName==='H2')omit=skip.has(el.textContent)
+  if(omit)continue
   if(el.tagName==='IMG')continue
   const heading=/^H[12]$/.test(el.tagName)
   const lineHeight=heading?46:34
@@ -417,9 +463,12 @@ function printSheet(){
  part('Combat',`HP ${sheet.hp} / ${sheet.maxHP} · Temp HP ${sheet.temp} · AC ${sheet.ac} · Initiative ${signed(sheet.initiative)} · Speed ${sheet.speed} ft\nDeath saves ${sheet.success} successes, ${sheet.failure} failures\nConditions: ${sheet.conditions||'—'}`+(sheet.resourceEnabled?`\n${sheet.resourceName} ${sheet.focus} / ${sheet.maxFocus}`:''))
  part('Ability scores',stats.map((name,i)=>name+' '+sheet.scores[i]).join(' · '))
  part('Skills',skills.map((name,i)=>name+' '+signed(sheet.skillOverrides[i]??(Math.floor((sheet.scores[groups[i]]-10)/2)+Math.max(0,sheet.skills[i]??0)*(2+Math.floor((sheet.level-1)/4))))) .join('\n'))
+ part('Saving throws',stats.map((name,i)=>name+' '+signed(saveBonus(i))).join(' · '))
+ part('Actions and traits',sheet.features.map(f=>f.name+' · '+f.type+(f.track?' · '+f.current+'/'+f.max+' · '+f.reset:'')+'\n'+f.description).join('\n'))
  part('Proficiencies',sheet.proficiencies);part('Class features',sheet.abilities);part('House rules',sheet.rules)
  part('Inventory','Gold: '+sheet.gold+'\n'+sheet.inventory)
  part('Spells','Save DC: '+sheet.dc+'\n'+sheet.slots.map((m,i)=>m?'Level '+(i+1)+' · '+sheet.available[i]+'/'+m:'').filter(Boolean).join('\n')+'\n'+sheet.spells)
+ if(sheet.sourceText)part('Imported PDF text',sheet.sourceText)
  part('Lore',[sheet.motto,sheet.lore].filter(Boolean).join('\n'));part('Campaign journal',sheet.journal)
  part('Recent rolls and combat',sheet.activity.join('\n'))
  part('Recent Party activity',window.mendstrikeParty?.entries.map(e=>[e.player,e.kind,e.detail].join(' · ')).join('\n'))
@@ -427,11 +476,28 @@ function printSheet(){
 }
 function files(){
  const c=card('Character backup')
+ const history=(from,to)=>{if(from.length){to.push(snapshot());const previous=JSON.parse(from.pop());sheet=validate(previous.sheet);palette=previous.palette;lastField=null;save(false);render()}}
+ button(c,'Undo',()=>history(undo,redo)).disabled=!undo.length
+ button(c,'Redo',()=>history(redo,undo)).disabled=!redo.length
+ const isRoll=text=>/\bd\d+\b|\b\d+d\d+\b/i.test(text)
+ button(c,'Clear dice rolls',()=>{sheet.activity=sheet.activity.filter(entry=>!isRoll(entry));save();render()})
+ button(c,'Clear other activity',()=>{sheet.activity=sheet.activity.filter(isRoll);save();render()})
+ button(c,'Clear local party feed',()=>window.mendstrikeParty.clear())
+ if(window.chrome?.webview){
+ const image=el('input',el('label',c,'Full-body artwork'));image.type='file';image.accept='image/*'
+ image.onchange=async()=>{try{const file=image.files[0];if(!file)return;const bitmap=await createImageBitmap(file),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');canvas.width=bitmap.width*scale;canvas.height=bitmap.height*scale;canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();sheet.body=canvas.toDataURL('image/png').split(',')[1];save();render()}catch{message('Choose a readable image.')}}
+ button(c,'Clear full-body art',()=>{sheet.body='';sheet.bodyCleared=true;save();render()})
+ }
  el('p',c,'Use character JSON to move your sheet between this browser and Mendstrike for Windows.')
  button(c,'Export PDF',printSheet)
  button(c,'Export JSON',()=>{
+  const backup={...sheet,theme:palette,fifthEdition:{identity:{name:sheet.name,species:sheet.species,class:sheet.profession,level:sheet.level,background:sheet.background},
+    combat:{hp:sheet.hp,maxHP:sheet.maxHP,temporaryHP:sheet.temp,armorClass:sheet.ac,initiative:sheet.initiative,speed:sheet.speed,conditions:sheet.conditions},
+    abilities:Object.fromEntries(stats.map((n,i)=>[n,sheet.scores[i]])),savingThrows:Object.fromEntries(stats.map((n,i)=>[n,saveBonus(i)])),skills:Object.fromEntries(skills.map((n,i)=>[n,skillBonus(i)])),
+    equipment:sheet.inventory,features:sheet.features,spells:sheet.spells,journal:sheet.journal,recentParty:window.mendstrikeParty.entries}}
+
   const a=document.createElement('a');a.download='Mendstrike-character.json'
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(sheet)],{type:'application/json'}));a.click()
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
  },'primary')
  const pick=el('input',el('label',c,'Import JSON'));pick.type='file';pick.accept='.json'
@@ -448,14 +514,15 @@ function files(){
   }catch{preview.textContent='Choose a valid Mendstrike desktop JSON backup.'}
  }
 }
+const table=createTable({character:()=>sheet,replace:next=>{sheet=validate(next);save();go('Combat')},save,card,box,el,button,render,message,skills,skillBonus,saveBonus,seed,validate,record})
 function go(page){current=page;render();window.scrollTo(0,0)}
 function render(){
- main.replaceChildren();identity();apply()
+ main.replaceChildren();identity();apply();const art=$('#fullart');if(art){if(sheet.body)art.src='data:image/png;base64,'+sheet.body;else if(window.desktopDefaultArt&&sheet.name.startsWith('Krakk')&&!sheet.bodyCleared)art.src='full.png';else art.removeAttribute('src')}
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.textContent===current))
  switch(current){
  case 'Combat':combat();break
  case 'Sheet':sheetPage();break
- case 'Skills':skillPage();break
+ case 'Skills':skillPage();saves();break
  case 'Inventory':field(card('Purse'),'Gold pieces','gold',0,9999999);notes('Equipment & quantities','inventory',15);break
  case 'Spells':spells();break
  case 'Lore':notes('Backstory & appearance','lore',16);break
@@ -464,8 +531,9 @@ function render(){
   button(main,'Add dated entry',()=>{sheet.journal=new Date().toLocaleDateString()+'\n\n'+sheet.journal;e.value=sheet.journal;e.focus();e.setSelectionRange(e.value.indexOf('\n')+1,e.value.indexOf('\n')+1);save()})
   break
  }
- case 'Files':files();pdfImport();break
- case 'Party':partyPage();break
+ case 'Files':files();pdfImport();table.sheets();break
+ case 'Party':table.chat();if(window.parent!==window)partyPage();break
+ case 'Encounter':table.encounter();break
  case 'Portrait':portraitPage();break
  case 'Themes':{
  const grid=box(card('Original themes'),'grid duo')
@@ -489,11 +557,14 @@ try{
   const req=db.transaction('state').objectStore('state').get('local')
   req.onsuccess=()=>resolve(req.result);req.onerror=reject
  })
- if(saved){sheet=validate(saved.sheet);palette=themes[saved.palette]?saved.palette:0}
+ if(saved){sheet=validate(saved.sheet);palette=themes[saved.palette]?saved.palette:0;undo=saved.undo||[];redo=saved.redo||[]}
+ else if(window.desktopSheet){sheet=validate(window.desktopSheet);palette=sheet.theme||0}
  message('Saved in this browser')
 }catch{db=null;message('Storage unavailable. Export changes before closing.')}
+validate(sheet);baseline=snapshot()
+if(window.chrome?.webview){document.body.classList.add('desktop');const art=el('img',document.body);art.id='fullart';art.alt=''}
 tabs.forEach(t=>button($('nav'),t,()=>go(t)))
 $('#theme').onclick=()=>go(current==='Themes'?'Combat':'Themes')
 $('#portrait').onclick=()=>go('Portrait')
-window.mendstrikeParty?.subscribe(()=>{if(current==='Party')render()});validate(sheet);render()
+window.mendstrikeParty?.subscribe(()=>{if(current==='Party'&&!document.activeElement?.matches('input,textarea'))render()});validate(sheet);render()
 })().catch(error=>{document.querySelector('main').textContent='Unable to load the sheet. Check the Mendstrike launcher.';console.error(error)})

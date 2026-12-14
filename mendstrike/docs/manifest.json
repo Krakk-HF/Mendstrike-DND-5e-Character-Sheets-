@@ -1,13 +1,14 @@
 {
   "name": "Mendstrike",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "manifest_version": 1,
-  "description": "A private character sheet with combat controls, journal, dice and ten themes.",
+  "description": "A private character sheet with combat controls, journal, shared initiative, party chat and 23 themes.",
   "icon": "https://krakk-hf.github.io/Mendstrike-DND-5e-Character-Sheets-/mendstrike/docs/icon.svg",
+  "background_url": "https://krakk-hf.github.io/Mendstrike-DND-5e-Character-Sheets-/mendstrike/docs/background.html",
   "action": {
     "title": "Mendstrike",
     "icon": "https://krakk-hf.github.io/Mendstrike-DND-5e-Character-Sheets-/mendstrike/docs/icon.svg",
-    "popover": "https://krakk-hf.github.io/Mendstrike-DND-5e-Character-Sheets-/mendstrike/docs/index.html?v=1.5.0",
+    "popover": "https://krakk-hf.github.io/Mendstrike-DND-5e-Character-Sheets-/mendstrike/docs/index.html?v=1.6.0",
     "width": 460,
     "height": 680
   }

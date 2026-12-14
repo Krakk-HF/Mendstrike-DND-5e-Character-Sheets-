@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Turn order</title><style>*{box-sizing:border-box}body{margin:0;background:#18151eef;color:#f4eadb;font:13px system-ui;border:1px solid #94673d;border-radius:8px;padding:5px}p{margin:4px;display:flex;align-items:center;gap:6px}img,b{width:24px;height:24px;object-fit:cover;text-align:center;border-radius:50%;background:#493746}strong{color:#edc27f}</style><main></main><script type="module">
+import OBR from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm'
+const main=document.querySelector('main')
+function show(meta){main.replaceChildren();const s=meta['app.mendstrike/encounter-v1'];if(!s?.round)return
+const header=document.createElement('strong');header.textContent='Round '+s.round+(s.active?'':' · GM turn');main.append(header)
+const i=Math.max(0,s.rows.findIndex(r=>r.id===s.active))
+for(const r of [...s.rows.slice(i),...s.rows.slice(0,i)]){const line=document.createElement('p');let art=document.createElement('b');art.textContent=r.name.slice(0,1);if(/^(https:\/\/|data:image\/webp;base64,)/.test(r.portrait)){art=document.createElement('img');art.src=r.portrait;art.alt=''}line.append(art,document.createTextNode((r.id===s.active?'▶ ':'')+r.name));main.append(line)}}
+OBR.onReady(async()=>{OBR.scene.onMetadataChange(show);if(await OBR.scene.isReady())show(await OBR.scene.getMetadata())})
+</script></html>

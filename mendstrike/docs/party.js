@@ -53,18 +53,20 @@ window.mendstrikeParty = (() => {
      sdk.player.onChange(player => {if (typeof player.name === 'string') playerName = player.name.slice(0, 80)})
      sdk.scene.onReadyChange?.(value => {if (!value) untrack()})
      sdk.broadcast.onMessage(channel, ({data}) => {
-      if (!data || !['Spell','Action','Movement'].includes(data.kind) ||
+      if (!data || !['Spell','Action','Movement','Chat','Roll'].includes(data.kind) ||
           typeof data.player !== 'string' || typeof data.detail !== 'string') return
-      add({kind:data.kind, player:data.player.slice(0,80), detail:data.detail.slice(0,200)})
+      const entry={kind:data.kind, player:data.player.slice(0,80), detail:data.detail.slice(0,500)}
+      add(entry);if(entry.kind==='Roll')window.dispatchEvent(new CustomEvent('mendstrike-party-roll',{detail:entry}))
      })
      ready = true
+     window.dispatchEvent(new CustomEvent('mendstrike-ready',{detail:sdk}))
      notify()
     } catch (e) {error=e.message;notify()}
    })
   }).catch(() => {error='Could not load the Owlbear SDK. Check your internet connection.';notify()})
  }
  return {
-  entries, get ready(){return ready}, get error(){return error}, get tracked(){return tracked},
+  entries, clear(){entries.length=0;notify()},get sdk(){return ready?sdk:null}, get ready(){return ready}, get error(){return error}, get tracked(){return tracked},
   subscribe(listener){listeners.add(listener)}, publish, track, untrack
  }
 })()

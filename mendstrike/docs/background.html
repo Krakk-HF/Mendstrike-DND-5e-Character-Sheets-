@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><title>Mendstrike encounter</title><script type="module">
+import OBR from 'https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm'
+OBR.onReady(async()=>{
+ const id='app.mendstrike/turn-queue';let signature='',unsubscribe,operations=Promise.resolve()
+ function update(meta){const s=meta['app.mendstrike/encounter-v1'];const size=s?.round?Math.min(250,38+32*s.rows.length):0
+ if(signature===size)return;signature=size;operations=operations.catch(()=>{}).then(async()=>{if(!size){await OBR.popover.close(id);return}
+ await OBR.popover.open({id,url:new URL('turns.html',location.href).href,width:155,height:size,anchorReference:'POSITION',anchorPosition:{left:8,top:85},transformOrigin:{horizontal:'LEFT',vertical:'TOP'},disableClickAway:true,hidePaper:true})})}
+ async function scene(ready){unsubscribe?.();if(!ready){update({});return}unsubscribe=OBR.scene.onMetadataChange(update);update(await OBR.scene.getMetadata())}
+ OBR.scene.onReadyChange(scene);await scene(await OBR.scene.isReady())
+})
+</script></html>

@@ -1,0 +1,11 @@
+Field,Value
+name,New adventurer
+class,Fighter
+species,Human
+level,1
+max HP,12
+current HP,12
+armor class,16
+initiative,2
+speed,30
+inventory,"Shield, longsword"
